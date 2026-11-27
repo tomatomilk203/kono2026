@@ -16,7 +16,11 @@ mkdir -p "$OUT"
 frame() { ffmpeg -v error -y -ss "$1" -i "$SRC" -frames:v 1 "$TMP/$2.png"; }
 
 # 静止画の素材になるフレーム（秒）
-frame 17    wake      # 目覚めのカット
+frame 17    yas       # 矢皿陀 我京（空を背にのぞきこむカット）
+frame 24    mono      # 浜辺のモノローグ画面
+frame 40    hope      # 「希望でドキドキ わくわく」
+frame 56    sagami_in # サガミ登場（よろしくに〜）
+frame 75    date      # 2027 7.19
 frame 21.0  beach_a   # 浜辺（フェードイン途中・HUDなし）
 frame 21.48 beach_b   # 浜辺（明るい・HUDがうっすら出始め）
 frame 46    sagami_bg # サガミ登場前の同じ背景
@@ -30,7 +34,11 @@ from PIL import Image, ImageFilter, ImageDraw
 T, O = sys.argv[1], sys.argv[2]
 def jpg(name, src):
     Image.open(f'{T}/{src}.png').convert('RGB').resize((1280, 720), Image.LANCZOS).save(f'{O}/{name}.jpg', quality=80, optimize=True, progressive=True)
-jpg('wake', 'wake'); jpg('kouki', 'kouki'); jpg('poster', 'logo')
+jpg('kouki', 'kouki')
+# 矢皿陀：立ち絵（3:4）と選択用の顔
+y = Image.open(f'{T}/yas.png').convert('RGB')
+y.crop((700, 0, 1510, 1080)).resize((600, 800), Image.LANCZOS).save(f'{O}/yas.jpg', quality=80, optimize=True, progressive=True)
+y.crop((960, 140, 1420, 600)).resize((240, 240), Image.LANCZOS).save(f'{O}/yas_face.jpg', quality=80, optimize=True)
 
 # ロゴ：白地の黒をアルファに変換
 im = np.asarray(Image.open(f'{T}/logo.png').convert('L')).astype(np.float32)
@@ -63,7 +71,19 @@ fg = (np.asarray(mi) != 128).astype(np.uint8) * 255; fg[Y:, :] = 0
 alpha = Image.fromarray(fg, 'L').filter(ImageFilter.GaussianBlur(0.8))
 cut = f8.copy(); cut.putalpha(alpha)
 ys, xs = np.where(np.asarray(alpha) > 20)
-cut.crop((xs.min() - 4, ys.min() - 4, xs.max() + 5, ys.max() + 1)).save(f'{O}/sagami.webp', 'WEBP', quality=88, method=6)
+cut = cut.crop((xs.min() - 4, ys.min() - 4, xs.max() + 5, ys.max() + 1))
+cut.save(f'{O}/sagami.webp', 'WEBP', quality=88, method=6)
+w, h = cut.size
+cut.crop((int(w * .22), int(h * .12), int(w * .78), int(h * .12) + int(w * .56))).resize((240, 240), Image.LANCZOS).save(f'{O}/sagami_face.webp', 'WEBP', quality=85)
+
+# ギャラリー（大 1280×720 ／ 小 640×360）
+import os
+os.makedirs(f'{O}/g', exist_ok=True)
+G = [('g01', 'logo'), ('g02', 'date'), ('g03', 'yas'), ('g04', 'mono'), ('g05', 'hope'), ('g06', 'sagami_in'), ('g07', None), ('g08', 'sagami')]
+for name, src in G:
+    im = Image.open(f'{O}/beach.jpg').convert('RGB') if src is None else Image.open(f'{T}/{src}.png').convert('RGB')
+    im.resize((1280, 720), Image.LANCZOS).save(f'{O}/g/{name}.jpg', quality=78, optimize=True, progressive=True)
+    im.resize((640, 360), Image.LANCZOS).save(f'{O}/g/{name}s.jpg', quality=72, optimize=True, progressive=True)
 PY
 
 # 映像：本編用（720p）と、エピローグの隠し演出用（1:29.6〜最後）
