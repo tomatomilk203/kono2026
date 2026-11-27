@@ -439,7 +439,10 @@ button.dbox-auto[aria-pressed="true"]{background:var(--pink);color:#fff}
 .ct-case{flex:1;min-width:0;line-height:1.3}
 .ct-case small{display:block;font-size:10.5px;font-weight:900;letter-spacing:.1em;color:var(--pink)}
 .ct-case strong{display:block;font-weight:900;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ct-close{flex:none;height:36px;padding:0 12px;border:1.5px solid rgba(255,255,255,.4);font-weight:900;font-size:13px}
+.ct-close{flex:none;height:36px;padding:0 10px;border:1.5px solid rgba(255,255,255,.4);font-weight:900;font-size:13px}
+#ctBgm b{font-family:var(--f-cond);font-weight:800;color:var(--yel);margin-left:2px}
+#ctBgm[aria-pressed="true"]{background:var(--pink);border-color:var(--pink)}
+#ctBgm[aria-pressed="true"] b{color:#fff}
 .ct-phase{flex:none;display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px var(--gr) 5px var(--gl);background:var(--pink);color:#fff;line-height:1.4}
 .ct-phase b{font-weight:900;font-size:14px;letter-spacing:.1em}
 .ct-phase span{font-family:var(--f-cond);font-weight:800;font-size:14px;letter-spacing:.12em;white-space:nowrap}
@@ -910,6 +913,7 @@ button.dbox-auto[aria-pressed="true"]{background:var(--pink);color:#fff}
   <div class="foot-legal">
     <p>ダイパンロンパ ／ 幸野遥生誕ゲーム祭2027 出展作品</p>
     <p>本作は「ダンガンロンパ」シリーズのファンメイド・パロディ作品です。公式とは一切関係ありません。</p>
+    <p>サイトのBGM・効果音は、このサイトのためのオリジナルです。</p>
   </div>
 </footer>
 
@@ -958,6 +962,7 @@ button.dbox-auto[aria-pressed="true"]{background:var(--pink);color:#fff}
   <div class="ct-top">
     <div class="ct-case"><small>おまけ　模擬学級裁判</small><strong id="ctTitle">消えた特製プリン事件</strong></div>
     <div class="hearts" id="ctHearts" role="img" aria-label="ライフ 5/5"></div>
+    <button class="ct-close" id="ctBgm" type="button" aria-pressed="false">BGM <b>OFF</b></button>
     <button class="ct-close" id="ctClose" type="button">やめる</button>
   </div>
   <div class="ct-phase" id="ctPhase"><b>開廷</b><span>MOCK TRIAL</span></div>
@@ -1003,7 +1008,7 @@ function probe(src) { return new Promise(res => { const i = new Image(); i.onloa
 /* =========================================================
    素材（media/）。無いときは図形と文字で代用
    ========================================================= */
-const MEDIA = { trailer: 'media/trailer.mp4', bgm: 'media/bgm.mp3', ending: 'media/kouki.mp4' };
+const MEDIA = { trailer: 'media/trailer.mp4', ending: 'media/kouki.mp4' };
 const IMG = {};
 const ready = Promise.all([
   probe('media/logo.png').then(i => { IMG.logo = i; if (i) root.classList.add('has-logo'); }),
@@ -1049,24 +1054,43 @@ const BULLET = '<svg viewBox="0 0 60 20" aria-hidden="true"><path d="M0 3h36v14H
    Sound：効果音は合成、BGMは初報映像の音楽パート
    ========================================================= */
 let soundOn = store.get('dp_sound', '1') === '1';
-let actx = null, master = null, noiseBuf = null;
-function ac() {
-  if (!soundOn) return null;
+let actx = null, master = null, musicBus = null, noiseBuf = null;
+function ctx() {
   try {
     if (!actx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       actx = new AC();
-      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 8;
-      master = actx.createGain(); master.gain.value = 0.8;
-      master.connect(comp); comp.connect(actx.destination);
+      const comp = actx.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 6;
+      comp.connect(actx.destination);
+      master = actx.createGain(); master.gain.value = 0.9; master.connect(comp);
+      musicBus = actx.createGain(); musicBus.gain.value = 1; musicBus.connect(comp);
       const len = actx.sampleRate; noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      loadSE();
     }
     if (actx.state === 'suspended') actx.resume();
     return actx;
   } catch (e) { return null; }
 }
+function ac() { return soundOn ? ctx() : null; }
+/* 読み込んだ音声ファイル（オリジナルのBGM・効果音） */
+const bufCache = {};
+function decode(c, ab) { return new Promise((res, rej) => { const p = c.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }); }
+function loadBuf(url) {
+  if (!bufCache[url]) bufCache[url] = fetch(url).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }).then(ab => decode(ctx(), ab));
+  return bufCache[url];
+}
+const SE = {}, SE_FILES = ['slam', 'glass', 'break', 'shoot', 'wrong', 'cutin', 'select', 'clear', 'start'];
+let seLoading = false;
+function loadSE() { if (seLoading) return; seLoading = true; SE_FILES.forEach(n => loadBuf('media/audio/se_' + n + '.mp3').then(b => { SE[n] = b; }).catch(() => { /* 合成音で代用 */ })); }
+function playSE(name, gain, rate) {
+  const c = ac(); if (!c || !SE[name]) return false;
+  const src = c.createBufferSource(); src.buffer = SE[name]; src.playbackRate.value = rate || 1;
+  const g = c.createGain(); g.gain.value = gain == null ? 1 : gain;
+  src.connect(g); g.connect(master); src.start(); return true;
+}
+/* 読み込み前・失敗時の代わりの合成音 */
 function envl(g, t, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
 function tone(type, f1, f2, dur, peak, delay) {
   const c = ac(); if (!c) return;
@@ -1081,32 +1105,73 @@ function hiss(dur, peak, type, freq, delay, q) {
   const g = c.createGain(); envl(g, t, peak, dur); s.connect(f); f.connect(g); g.connect(master);
   s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
 }
-const sfx = {
+const synth = {
   slam(p) { p = p || 1; tone('sine', 150, 36, 0.45, 0.95 * p); tone('triangle', 90, 40, 0.25, 0.5 * p); hiss(0.28, 0.7 * p, 'lowpass', 900); hiss(0.09, 0.35 * p, 'highpass', 2600); },
-  blip() { tone('square', 680 + Math.random() * 140, 0, 0.03, 0.02); },
   tick() { tone('triangle', 1200, 900, 0.05, 0.06); },
   buzz() { tone('sawtooth', 160, 120, 0.22, 0.16); tone('sawtooth', 120, 90, 0.3, 0.16, 0.2); },
-  whoosh() { hiss(0.28, 0.12, 'bandpass', 1500, 0, 0.7); },
   glass(p) { p = p || 1; for (let i = 0; i < 9; i++) tone('sine', 2200 + Math.random() * 3800, 0, 0.3, 0.05 * p, i * 0.022); hiss(0.45, 0.32 * p, 'highpass', 3600); hiss(0.2, 0.3 * p, 'bandpass', 1800, 0.02, 1.5); },
-  glitch() { tone('square', 90, 60, 0.12, 0.07); tone('square', 1800, 900, 0.06, 0.03, 0.05); },
   win() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone('triangle', f, 0, 0.32, 0.12, i * 0.09)); }
 };
-const bgmBtn = $('#bgmBtn'), seBtn = $('#seBtn');
-const bgm = new Audio(); bgm.loop = true; bgm.preload = 'none'; bgm.volume = 0.55;
-let bgmWanted = false, bgmFailed = false, bgmResume = false;
-const mBgm = $('#mBgm'), mSe = $('#mSe');
+const sfx = {
+  slam(p) { p = p || 1; if (!playSE('slam', Math.min(1.25, 0.5 + 0.55 * p), rand(0.94, 1.06))) synth.slam(p); },
+  glass(p) { p = p == null ? 1 : p; if (p >= 1) { if (!playSE('break', Math.min(1, 0.72 * p))) synth.glass(p); } else if (!playSE('glass', 0.35 + p, rand(0.94, 1.08))) synth.glass(p); },
+  shoot() { if (!playSE('shoot', 0.9)) synth.slam(0.8); },
+  cutin() { if (!playSE('cutin', 0.7)) hiss(0.28, 0.12, 'bandpass', 1500, 0, 0.7); },
+  start() { if (!playSE('start', 0.85)) synth.slam(0.9); },
+  buzz() { if (!playSE('wrong', 0.75)) synth.buzz(); },
+  tick() { if (!playSE('select', 0.55, rand(0.98, 1.03))) synth.tick(); },
+  win() { if (!playSE('clear', 0.9)) synth.win(); },
+  blip() { tone('square', 680 + Math.random() * 140, 0, 0.03, 0.02); },
+  whoosh() { hiss(0.28, 0.12, 'bandpass', 1500, 0, 0.7); },
+  glitch() { tone('square', 90, 60, 0.12, 0.07); tone('square', 1800, 900, 0.06, 0.03, 0.05); }
+};
+/* BGM：島の日常テーマ（ふだん）／模擬学級裁判テーマ（裁判中）。継ぎ目なくループ */
+const LOOPS = { island: { url: 'media/audio/bgm_island.mp3', ls: 34.4857, le: 68.7714, vol: 0.4 }, trial: { url: 'media/audio/bgm_trial.mp3', ls: 27.6286, le: 55.0571, vol: 0.4 } };
+const bgmBtn = $('#bgmBtn'), seBtn = $('#seBtn'), mBgm = $('#mBgm'), mSe = $('#mSe'), ctBgm = $('#ctBgm');
+let bgmPref = store.get('dp_bgm', 'auto'), bgmWanted = bgmPref === '1', bgmFailed = false, scene = 'island';
+let music = { name: null, src: null, gain: null }, musicTok = 0;
 function paintSnd() {
-  const on = bgmWanted && !bgm.paused;
-  [bgmBtn, mBgm].forEach(b => { b.setAttribute('aria-pressed', String(on)); b.querySelector('b').textContent = bgmFailed ? 'なし' : on ? 'ON' : 'OFF'; });
+  [bgmBtn, mBgm, ctBgm].forEach(b => { b.setAttribute('aria-pressed', String(bgmWanted && !bgmFailed)); b.querySelector('b').textContent = bgmFailed ? 'なし' : bgmWanted ? 'ON' : 'OFF'; });
   [seBtn, mSe].forEach(b => { b.setAttribute('aria-pressed', String(soundOn)); b.querySelector('b').textContent = soundOn ? 'ON' : 'OFF'; });
 }
-function bgmPlay() { if (bgmFailed) return; if (!bgm.src) bgm.src = MEDIA.bgm; const p = bgm.play(); if (p && p.catch) p.catch(() => paintSnd()); }
-bgm.addEventListener('play', paintSnd); bgm.addEventListener('pause', paintSnd);
-bgm.addEventListener('error', () => { bgmFailed = true; bgmWanted = false; paintSnd(); });
-const toggleBgm = () => { bgmWanted = !(bgmWanted && !bgm.paused); if (bgmWanted) { if (!trailer.paused) trailer.pause(); bgmPlay(); } else bgm.pause(); paintSnd(); };
-const toggleSe = () => { soundOn = !soundOn; store.set('dp_sound', soundOn ? '1' : '0'); paintSnd(); if (soundOn) sfx.tick(); };
-bgmBtn.addEventListener('click', toggleBgm); mBgm.addEventListener('click', toggleBgm);
-seBtn.addEventListener('click', toggleSe); mSe.addEventListener('click', toggleSe);
+function stopMusic(fade) {
+  musicTok++;
+  const m = music; music = { name: null, src: null, gain: null };
+  if (!m.src || !actx) return;
+  const t = actx.currentTime, f = fade || 0.3;
+  try { m.gain.gain.cancelScheduledValues(t); m.gain.gain.setValueAtTime(Math.max(m.gain.gain.value, 0.0001), t); m.gain.gain.exponentialRampToValueAtTime(0.0001, t + f); m.src.stop(t + f + 0.05); } catch (e) { /* already stopped */ }
+}
+async function playMusic(name) {
+  if (bgmFailed) return;
+  const c = ctx(); if (!c) return;
+  if (music.src && music.name === name) return;
+  stopMusic(0.5);
+  const tok = ++musicTok, L = LOOPS[name];
+  try {
+    const buf = await loadBuf(L.url);
+    if (tok !== musicTok || !bgmWanted) return;
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+    src.loopStart = L.ls; src.loopEnd = Math.min(L.le, buf.duration - 0.05);
+    const g = c.createGain(), t = c.currentTime;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(L.vol, t + 0.8);
+    src.connect(g); g.connect(musicBus); src.start();
+    music = { name, src, gain: g };
+  } catch (e) { if (tok === musicTok) { bgmFailed = true; bgmWanted = false; paintSnd(); } }
+}
+function syncMusic() {
+  const blocked = (typeof trailer !== 'undefined' && !trailer.paused) || (typeof secret !== 'undefined' && !secret.hidden);
+  if (bgmWanted && !blocked) playMusic(scene); else stopMusic(0.4);
+}
+const toggleBgm = () => {
+  bgmWanted = !bgmWanted; bgmPref = bgmWanted ? '1' : '0'; store.set('dp_bgm', bgmPref); ctx();
+  if (bgmWanted && !trailer.paused) trailer.pause();
+  syncMusic(); paintSnd(); sfx.tick();
+};
+const toggleSe = () => { soundOn = !soundOn; store.set('dp_sound', soundOn ? '1' : '0'); paintSnd(); if (soundOn) { ctx(); sfx.tick(); } };
+[bgmBtn, mBgm, ctBgm].forEach(b => b.addEventListener('click', toggleBgm));
+[seBtn, mSe].forEach(b => b.addEventListener('click', toggleSe));
+/* 前回BGMをONにしていた人は、最初に画面を触ったときに再開（自動再生はブラウザが許さないため） */
+document.addEventListener('pointerdown', () => { ctx(); if (bgmWanted) syncMusic(); }, { once: true, capture: true });
 paintSnd();
 
 /* =========================================================
@@ -1258,12 +1323,13 @@ function paintMon() {
 function playTrailer(fromStart) {
   if (fromStart) { try { trailer.currentTime = 0; } catch (e) { /* not seekable yet */ } }
   trailer.muted = !soundOn;
-  if (!bgm.paused) { bgmResume = true; bgm.pause(); }
+  stopMusic(0.3);
   const p = trailer.play(); if (p && p.catch) p.catch(() => { trailer.muted = true; trailer.play().catch(() => {}); });
   wake();
 }
 ['play', 'ended', 'timeupdate', 'loadedmetadata', 'volumechange'].forEach(ev => trailer.addEventListener(ev, paintMon));
-trailer.addEventListener('pause', () => { paintMon(); if (bgmResume && bgmWanted) bgmPlay(); bgmResume = false; });
+trailer.addEventListener('pause', () => { paintMon(); syncMusic(); });
+trailer.addEventListener('play', () => stopMusic(0.3));
 const monFail = () => { $('#monMissing').hidden = false; $('#monBig').hidden = true; };
 $('source', trailer).addEventListener('error', monFail); trailer.addEventListener('error', monFail);
 $('#monBig').addEventListener('click', () => playTrailer(false));
@@ -1609,7 +1675,7 @@ async function cutin(who, line, id, ms) {
   const face = $('#cutFace');
   if (s.svg || (s.photo && IMG[s.photo])) face.innerHTML = art(s, 'thumb'); else face.textContent = s.mark;
   $('#cutName').textContent = s.full; $('#cutLine').textContent = line;
-  const band = $('#cutBand'); band.style.setProperty('--ms', ms + 'ms'); cut.hidden = false; restart(band, 'on');
+  const band = $('#cutBand'); band.style.setProperty('--ms', ms + 'ms'); cut.hidden = false; restart(band, 'on'); sfx.cutin();
   try { await sleep(ms, id); } finally { cut.hidden = true; }
 }
 async function penalty(id, line, who) {
@@ -1619,7 +1685,7 @@ async function penalty(id, line, who) {
   if (hearts <= 0) throw OVER;
 }
 async function breakFx(btn, line, id) {
-  sfx.slam(1); vib([30, 40, 60]); flash(); if (btn) btn.classList.add('hitw');
+  sfx.shoot(); vib([30, 40, 60]); flash(); if (btn) btn.classList.add('hitw');
   await cutin('kono', line, id, 1000);
   const st = stage.querySelector('.stmt'); if (st) st.classList.add('shatter');
   sfx.glass(); sfx.slam(1.1); shards(22); shake(ctBody, 16, 520);
@@ -1743,7 +1809,7 @@ function endScreen(clear) {
   const btns = h('div', 'rs-btns');
   const again = h('button', 'pill small', 'もう一度'); again.type = 'button';
   const leave = h('button', 'pill small white', 'やめる'); leave.type = 'button';
-  again.addEventListener('click', () => { sfx.slam(0.7); start(); }); leave.addEventListener('click', closeCourt);
+  again.addEventListener('click', () => { sfx.start(); start(); }); leave.addEventListener('click', closeCourt);
   btns.append(again, leave); rs.append(btns); stage.append(rs); again.focus({ preventScroll: true });
 }
 async function script(id) {
@@ -1790,10 +1856,10 @@ async function start() {
 function openCourt() {
   if (!menu.hidden) closeMenu();
   trailer.pause(); court.hidden = false; syncLock();
-  if (bgmWanted && !bgm.paused) bgm.volume = 0.25;
-  sfx.slam(0.7); vib(30); start(); dlg.focus({ preventScroll: true });
+  scene = 'trial'; if (bgmPref === 'auto' && soundOn) bgmWanted = true; syncMusic(); paintSnd();
+  sfx.start(); vib(30); start(); dlg.focus({ preventScroll: true });
 }
-function closeCourt() { RUN++; clearInterval(typeT); cancelAnimationFrame(raf); onTap = null; onWeak = null; busy = false; court.hidden = true; syncLock(); bgm.volume = 0.55; stage.innerHTML = ''; fx.innerHTML = ''; }
+function closeCourt() { RUN++; clearInterval(typeT); cancelAnimationFrame(raf); onTap = null; onWeak = null; busy = false; court.hidden = true; syncLock(); scene = 'island'; syncMusic(); stage.innerHTML = ''; fx.innerHTML = ''; }
 $$('[data-court]').forEach(b => b.addEventListener('click', openCourt));
 $('#ctClose').addEventListener('click', closeCourt);
 
@@ -1808,13 +1874,13 @@ const footIO = new IntersectionObserver(es => es.forEach(en => { if (en.isInters
 footIO.observe($('.foot'));
 secretVid.addEventListener('error', () => { $('#secretFb').hidden = false; });
 function openSecret() {
-  trailer.pause(); bgm.pause(); secret.hidden = false; syncLock(); $('#secretFb').hidden = true;
+  trailer.pause(); secret.hidden = false; syncLock(); stopMusic(0.2); $('#secretFb').hidden = true;
   if (!secretVid.src) secretVid.src = MEDIA.ending;
   try { secretVid.currentTime = 0; } catch (e) { /* not loaded */ }
   secretVid.muted = !soundOn;
   const p = secretVid.play(); if (p && p.catch) p.catch(() => { secretVid.muted = true; secretVid.play().catch(() => { $('#secretFb').hidden = false; }); });
 }
-function closeSecret() { secretVid.pause(); secret.hidden = true; syncLock(); hp = HP_MAX; screenGlass.cracks = []; crackEl.hidden = true; paintHp(); if (bgmWanted) bgmPlay(); }
+function closeSecret() { secretVid.pause(); secret.hidden = true; syncLock(); hp = HP_MAX; screenGlass.cracks = []; crackEl.hidden = true; paintHp(); syncMusic(); }
 $('#secretClose').addEventListener('click', closeSecret);
 $('#kumaBtn').addEventListener('click', e => {
   if (screenGlass.busy) return;
